@@ -57,7 +57,8 @@ retriever = docsearch.as_retriever(
 )
 
 chatModel = ChatGroq(
-    model="llama-3.3-70b-versatile",
+    # model="llama-3.3-70b-versatile",
+    model="openai/gpt-oss-20b",
     api_key=GROQ_API_KEY
 )
 

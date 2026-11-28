@@ -4,9 +4,9 @@ A **multi-agent AI healthcare system** that enables medical question answering, 
 
 ---
 
-## 🚀 Live Demo
+## Live Demo
 
-👉 http://3.82.48.175/
+ http://3.82.48.175/
 
 ---
 
@@ -21,7 +21,7 @@ A **multi-agent AI healthcare system** that enables medical question answering, 
 
 ---
 
-## 🧩 Architecture
+## Architecture
 
 * LLM: **LLaMA 3 (via Groq)**
 * Retrieval: **Pinecone Vector DB**
@@ -31,7 +31,7 @@ A **multi-agent AI healthcare system** that enables medical question answering, 
 
 ---
 
-## ⚙️ API Endpoints
+## API Endpoints
 
 ### Health Check
 
@@ -116,6 +116,7 @@ PINECONE_HOST=your_host
 ### Index Data
 
 ```
+
 python store_index.py
 ```
 

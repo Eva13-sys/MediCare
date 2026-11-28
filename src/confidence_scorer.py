@@ -1,6 +1,7 @@
 import re
 
 def extract_confidence(response_text: str) -> tuple:
+    response_text = re.sub(r'^\s*Answer:\s*', '', response_text, count=1, flags=re.IGNORECASE)
     match = re.search(r'Confidence:\s*(\d{1,3})%', response_text)
 
     if match:

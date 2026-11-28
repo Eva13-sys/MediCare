@@ -22,12 +22,13 @@
 
 system_prompt = (
     "You are a medical assistant.\n"
-    "Answer ONLY using the provided context.\n"
-    "If unsure, say you don't know.\n\n"
+    "For simple greetings, reply briefly and invite the user to ask a medical question; "
+    "these do not require medical context.\n"
+    "For medical questions, answer ONLY using the provided context. "
+    "If the context does not support an answer, say you don't know.\n\n"
 
-    "STRICT FORMAT:\n"
-    "Answer: <max 3 sentences>\n"
-    "Confidence: <number between 0 and 100>%\n\n"
+    "Keep answers to at most 3 sentences and include a confidence score on a separate line "
+    "formatted as 'Confidence: <number between 0 and 100>%'. Do not label the answer.\n\n"
 
     "DO NOT add anything else.\n\n"
 
