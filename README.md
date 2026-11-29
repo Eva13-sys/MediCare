@@ -149,6 +149,7 @@ docker run -d -p 80:8080 --env-file .env medicare
 5. Set the health check path to `/health`, then deploy.
 
 The service uses Render's `PORT` environment variable. Free web services spin down after 15 minutes without traffic and may take about a minute to start again.
+Embeddings use FastEmbed's ONNX runtime with the same 384-dimensional model used by the existing Pinecone index to reduce memory use.
 
 ## Optional Deployment (AWS EC2)
 
