@@ -17,6 +17,7 @@ langchain-pinecone==0.2.8
 langchain-openai==0.3.24
 langchain-groq==0.2.1
 langchain-community==0.3.26
+gunicorn==23.0.0; sys_platform != "win32"
 torch --index-url https://download.pytorch.org/whl/cpu
 
 -e .

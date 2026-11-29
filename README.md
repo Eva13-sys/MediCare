@@ -27,7 +27,7 @@ A **multi-agent AI healthcare system** that enables medical question answering, 
 * Retrieval: **Pinecone Vector DB**
 * Framework: **LangChain**
 * Backend: **Flask**
-* Deployment: **Docker + AWS EC2**
+* Deployment: **Docker + Render** (AWS EC2 workflow is available manually)
 
 ---
 
@@ -137,11 +137,24 @@ docker run -d -p 80:8080 --env-file .env medicare
 
 ---
 
-## ☁️ Deployment (AWS EC2)
+## ☁️ Deploy on Render
+
+1. Push the project to the `main` branch on GitHub.
+2. In Render, choose **New > Web Service** and connect this repository.
+3. Select the `main` branch and use the repository's Dockerfile.
+4. Add these environment variables in the Render service settings:
+   - `PINECONE_API_KEY`
+   - `PINECONE_HOST`
+   - `GROQ_API_KEY`
+5. Set the health check path to `/health`, then deploy.
+
+The service uses Render's `PORT` environment variable. Free web services spin down after 15 minutes without traffic and may take about a minute to start again.
+
+## Optional Deployment (AWS EC2)
 
 * Dockerized application deployed on EC2
 * Exposed via public IP
-* Environment variables managed via `.env`
+* Environment variables managed via GitHub Actions secrets
 * Supports real-time metrics monitoring
 
 ---
