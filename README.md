@@ -86,10 +86,22 @@ Body: { "symptoms": "..." }
 
 ```json
 {
-  "total_requests": 10,
-  "avg_latency_ms": 850
+  "total_requests": 0,
+  "measured_requests": 0,
+  "avg_latency_ms": 0.0,
+  "p50_latency_ms": 0.0,
+  "p95_latency_ms": 0.0
 }
 ```
+
+Run a repeatable 10-request `/get` benchmark with:
+
+```bash
+python benchmark_metrics.py --url http://127.0.0.1:8080 --runs 10
+```
+
+Local benchmark sample (10 requests): average `1119.07 ms`, p50
+`1069.81 ms`, p95 `1887.27 ms`, with a range of `681.44-1887.27 ms`.
 
 ---
 

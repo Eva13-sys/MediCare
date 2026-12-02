@@ -133,7 +133,7 @@ def index():
 
 @app.route("/get", methods=["POST"])
 def chat():
-    start_time = time.time()
+    start_time = time.perf_counter()
 
     msg = request.form["msg"]
 
@@ -147,7 +147,7 @@ def chat():
     clean_answer, confidence_score = extract_confidence(raw_answer)
     confidence_label = get_confidence_label(confidence_score)
 
-    latency = round((time.time() - start_time) * 1000, 2)
+    latency = round((time.perf_counter() - start_time) * 1000, 2)
     log_request(latency, "/get")
 
     return jsonify({
@@ -158,7 +158,7 @@ def chat():
 
 @app.route("/ask-doc", methods=["POST"])
 def ask_doc():
-    start_time = time.time()
+    start_time = time.perf_counter()
 
     query = request.json.get("query")
 
@@ -167,7 +167,7 @@ def ask_doc():
         "chat_history": ""
     })
 
-    latency = round((time.time() - start_time) * 1000, 2)
+    latency = round((time.perf_counter() - start_time) * 1000, 2)
     log_request(latency, "/ask-doc")
 
     return jsonify({
@@ -178,27 +178,27 @@ def ask_doc():
 @app.route("/summarize", methods=["POST"])
 def summarize_route():
     text = request.json.get("text")
-    start_time = time.time()
+    start_time = time.perf_counter()
     summary = summarize(chatModel, text)
-    latency = round((time.time() - start_time) * 1000, 2)
+    latency = round((time.perf_counter() - start_time) * 1000, 2)
     log_request(latency, "/summarize")
     return jsonify({"summary": summary, "latency_ms": latency})
 
 @app.route("/validate", methods=["POST"])
 def validate_route():
     answer = request.json.get("answer")
-    start_time = time.time()
+    start_time = time.perf_counter()
     is_valid = validate(answer)
-    latency = round((time.time() - start_time) * 1000, 2)
+    latency = round((time.perf_counter() - start_time) * 1000, 2)
     log_request(latency, "/validate")
     return jsonify({"is_valid": is_valid, "latency_ms": latency})
 
 @app.route("/advice", methods=["POST"])
 def advice():
     symptoms = request.json.get("symptoms")
-    start_time = time.time()
+    start_time = time.perf_counter()
     advice = get_advice(chatModel, symptoms)
-    latency = round((time.time() - start_time) * 1000, 2)
+    latency = round((time.perf_counter() - start_time) * 1000, 2)
     log_request(latency, "/advice")
     return jsonify({"advice": advice, "latency_ms": latency})
 
