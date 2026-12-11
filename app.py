@@ -184,14 +184,47 @@ def summarize_route():
     log_request(latency, "/summarize")
     return jsonify({"summary": summary, "latency_ms": latency})
 
+# @app.route("/validate", methods=["POST"])
+# def validate_route():
+#     answer = request.json.get("answer")
+#     start_time = time.perf_counter()
+#     is_valid = validate(answer)
+#     latency = round((time.perf_counter() - start_time) * 1000, 2)
+#     log_request(latency, "/validate")
+#     return jsonify({"is_valid": is_valid, "latency_ms": latency})
+
+
 @app.route("/validate", methods=["POST"])
 def validate_route():
-    answer = request.json.get("answer")
+    payload = request.get_json(silent=True) or {}
+
+    answer = payload.get("answer")
+    context = payload.get("context")
+
+    if not answer or not context:
+        return jsonify({
+            "error": "Both answer and context are required."
+        }), 400
+
     start_time = time.perf_counter()
-    is_valid = validate(answer)
-    latency = round((time.perf_counter() - start_time) * 1000, 2)
+
+    result = validate(
+        answer=answer,
+        context=context,
+        llm=chatModel
+    )
+
+    latency = round(
+        (time.perf_counter() - start_time) * 1000, 2
+    )
+    
     log_request(latency, "/validate")
-    return jsonify({"is_valid": is_valid, "latency_ms": latency})
+
+    return jsonify({
+        **result,
+        "latency_ms": latency
+    })
+
 
 @app.route("/advice", methods=["POST"])
 def advice():
