@@ -21,6 +21,8 @@ class TestValidatorAgent(unittest.TestCase):
             "verdict": "supported",
             "supported_claims": ["Claim supported by evidence"],
             "unsupported_claims": [],
+            "claim_classifications": [],
+            "classification_errors": [],
             "explanation": "Evidence supports the answer."
         }
         """)
@@ -41,6 +43,8 @@ class TestValidatorAgent(unittest.TestCase):
             "verdict": "unsupported",
             "supported_claims": [],
             "unsupported_claims": ["Claim not supported"],
+            "claim_classifications": [],
+            "classification_errors": [],
             "explanation": "No supporting evidence."
         }
         """)

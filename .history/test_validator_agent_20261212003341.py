@@ -1,0 +1,9 @@
+import unittest
+
+from agents.validator_agent import validate
+
+class FakeResponse:
+    def __init__(self, content):
+        self.content = content
+
+class FakeLLM

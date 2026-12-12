@@ -1,5 +1,4 @@
 from flask import Flask, render_template, request, jsonify, session
-from sqlalchemy import text
 from src.helper import download_embeddings
 from langchain_pinecone import PineconeVectorStore
 from langchain_groq import ChatGroq
@@ -7,15 +6,18 @@ from langchain.chains import create_retrieval_chain
 from langchain.chains.combine_documents import create_stuff_documents_chain
 from langchain_core.prompts import ChatPromptTemplate
 from dotenv import load_dotenv
+
 from src.prompt import system_prompt
 from src.memory_handler import memory_manager
-from src.confidence_scorer import extract_confidence, get_confidence_label
-from agents.rag_agent import get_rag_response
-from agents.summarizer_agent import summarize
+from src.confidence_scorer import get_validation_confidence
+
 from agents.validator_agent import validate
 from agents.advisor_agent import get_advice
-from metrics import get_metrics
-from metrics import log_request
+from agents.summarizer_agent import summarize
+from agents.orchestrator import build_agent_graph, run_agent
+from agents.safety_agent import safety_validate
+
+from metrics import get_metrics, log_request
 
 import os
 import uuid
@@ -28,19 +30,20 @@ app.secret_key = os.urandom(24)
 
 load_dotenv()
 
-# ENV
-PINECONE_API_KEY = os.environ.get('PINECONE_API_KEY')
-GROQ_API_KEY = os.environ.get('GROQ_API_KEY')
-PINECONE_HOST = os.environ.get('PINECONE_HOST')
+PINECONE_API_KEY = os.environ.get("PINECONE_API_KEY")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
+PINECONE_HOST = os.environ.get("PINECONE_HOST")
 
 if not PINECONE_API_KEY:
     raise ValueError("Missing PINECONE_API_KEY")
+
 if not GROQ_API_KEY:
     raise ValueError("Missing GROQ_API_KEY")
+
 if not PINECONE_HOST:
     raise ValueError("Missing PINECONE_HOST")
 
-# Pinecone setup
+
 pc = Pinecone(api_key=PINECONE_API_KEY)
 index = pc.Index(host=PINECONE_HOST)
 
@@ -53,13 +56,25 @@ docsearch = PineconeVectorStore(
 
 retriever = docsearch.as_retriever(
     search_type="similarity",
-    search_kwargs={"k": 7}
+    search_kwargs={"k": 10}
 )
 
+
 chatModel = ChatGroq(
-    # model="llama-3.3-70b-versatile",
     model="openai/gpt-oss-20b",
     api_key=GROQ_API_KEY
+)
+
+validatorModel = ChatGroq(
+    model="openai/gpt-oss-20b",
+    api_key=GROQ_API_KEY,
+    max_tokens=4096
+)
+
+safetyModel = ChatGroq(
+    model="openai/gpt-oss-20b",
+    api_key=GROQ_API_KEY,
+    max_tokens=4096
 )
 
 prompt = ChatPromptTemplate.from_messages([
@@ -67,107 +82,157 @@ prompt = ChatPromptTemplate.from_messages([
     ("human", "{input}")
 ])
 
-qa_chain = create_stuff_documents_chain(chatModel, prompt)
-rag_chain = create_retrieval_chain(retriever, qa_chain)
+qa_chain = create_stuff_documents_chain(
+    chatModel,
+    prompt
+)
+
+rag_chain = create_retrieval_chain(
+    retriever,
+    qa_chain
+)
+
+agent_graph = build_agent_graph(
+    chat_model=chatModel,
+    validator_model=validatorModel,
+    safety_model=safetyModel,
+    rag_chain=rag_chain,
+    validator=validate,
+    safety_evaluator=safety_validate,
+    memory_manager=memory_manager,
+    advisor=get_advice
+)
 
 
-@app.route('/')
+@app.route("/")
 def index():
-    if 'session_id' not in session:
-        session['session_id'] = str(uuid.uuid4())
-    return render_template('chat.html')
+    if "session_id" not in session:
+        session["session_id"] = str(uuid.uuid4())
+
+    return render_template("chat.html")
 
 
-# @app.route("/get", methods=["POST"])
-# def chat():
-#     msg = request.form["msg"]
-
-#     session_id = session.get('session_id', str(uuid.uuid4()))
-#     session['session_id'] = session_id
-
-#     memory = memory_manager.get_or_create_memory(session_id)
-#     chat_history = memory_manager.get_conversation_history(session_id)
-
-#     # format history
-#     history_text = ""
-#     for i, message in enumerate(chat_history[-6:]):
-#         role = "User" if i % 2 == 0 else "Assistant"
-#         history_text += f"{role}: {message.content}\n"
-
-#     # invoke RAG
-#     response = rag_chain.invoke({
-#         "input": msg,
-#         "chat_history": history_text
-#     })
-
-#     raw_answer = response["answer"]
-
-#     # confidence parsing
-#     clean_answer, confidence_score = extract_confidence(raw_answer)
-#     confidence_label = get_confidence_label(confidence_score)
-
-#     # save memory
-#     memory.chat_memory.add_user_message(msg)
-#     memory.chat_memory.add_ai_message(clean_answer)
-
-#     sources = response.get("context", [])
-#     citations_set = set()
-
-#     for i, doc in enumerate(sources, 1):
-#         source_file = doc.metadata.get("source", "Unknown")
-#         filename = source_file.split("\\")[-1].split("/")[-1]
-#         citations_set.add(f"{filename} (chunk {i})")
-
-#     citations = list(citations_set)
-
-#     # format response
-#     formatted_response = clean_answer
-#     formatted_response += f"\n\nConfidence: {confidence_label} ({confidence_score}%)"
-
-#     if citations:
-#         formatted_response += "\n\nSources:\n"
-#         for i, src in enumerate(citations, 1):
-#             formatted_response += f"[{i}] {src}\n"
-
-#     return formatted_response
+# --------------------------------------------------
+# Main chat route
+# --------------------------------------------------
 
 @app.route("/get", methods=["POST"])
 def chat():
+
     start_time = time.perf_counter()
 
-    msg = request.form["msg"]
+    msg = request.form.get("msg", "").strip()
 
-    session_id = session.get('session_id', str(uuid.uuid4()))
-    session['session_id'] = session_id
+    if not msg:
+        return jsonify({
+            "error": "Message is required."
+        }), 400
 
-    response = get_rag_response(msg, session_id, memory_manager, rag_chain)
+    session_id = session.get(
+        "session_id",
+        str(uuid.uuid4())
+    )
 
-    raw_answer = response["answer"]
+    session["session_id"] = session_id
 
-    clean_answer, confidence_score = extract_confidence(raw_answer)
-    confidence_label = get_confidence_label(confidence_score)
+    # Retrieve conversation history
+    chat_history = memory_manager.get_conversation_history(
+        session_id
+    )
 
-    latency = round((time.perf_counter() - start_time) * 1000, 2)
+    history_text = ""
+
+    for message in chat_history[-6:]:
+
+        role = (
+            "User"
+            if message.type == "human"
+            else "Assistant"
+        )
+
+        history_text += f"{role}: {message.content}\n"
+
+    # Execute LangGraph
+    agent_result = run_agent(
+        agent_graph=agent_graph,
+        query=msg,
+        session_id=session_id,
+        chat_history=history_text
+    )
+
+    answer = agent_result.get("answer", "")
+
+    # Save conversation
+    memory = memory_manager.get_or_create_memory(
+        session_id
+    )
+
+    memory.chat_memory.add_user_message(msg)
+    memory.chat_memory.add_ai_message(answer)
+
+    validation_result = agent_result.get("validation_result", {})
+    safety_result = agent_result.get("safety_result", {})
+
+    confidence_score, confidence_label = get_validation_confidence(
+    validation_result
+    )
+
+    # A response is completed only when both checks pass.
+    all_checks_passed = (
+        validation_result.get("is_valid", False)
+        and safety_result.get("is_safe", False)
+    )
+
+    response_status = (
+        "completed"
+        if all_checks_passed
+        else "review_required"
+    )
+    clean_answer = answer.strip()
+
+    # Calculate latency
+    latency = round(
+        (time.perf_counter() - start_time) * 1000,
+        2
+    )
+
     log_request(latency, "/get")
 
     return jsonify({
         "answer": clean_answer,
         "confidence": confidence_score,
+        "confidence_label": confidence_label,
+        "validation": validation_result,
+        "safety": safety_result,
+        "status": response_status,
+        "task_type": agent_result.get("task_type"),
         "latency_ms": latency
     })
 
 @app.route("/ask-doc", methods=["POST"])
 def ask_doc():
-    start_time = time.perf_counter()
 
-    query = request.json.get("query")
+    payload = request.get_json(silent=True) or {}
+
+    query = payload.get("query", "").strip()
+
+    if not query:
+        return jsonify({
+            "error": "Query is required."
+        }), 400
+
+    start_time = time.perf_counter()
 
     response = rag_chain.invoke({
         "input": query,
         "chat_history": ""
     })
 
-    latency = round((time.perf_counter() - start_time) * 1000, 2)
+    latency = round(
+        (time.perf_counter() - start_time) * 1000,
+        2
+    )
+
     log_request(latency, "/ask-doc")
 
     return jsonify({
@@ -175,27 +240,42 @@ def ask_doc():
         "latency_ms": latency
     })
 
+
 @app.route("/summarize", methods=["POST"])
 def summarize_route():
-    text = request.json.get("text")
-    start_time = time.perf_counter()
-    summary = summarize(chatModel, text)
-    latency = round((time.perf_counter() - start_time) * 1000, 2)
-    log_request(latency, "/summarize")
-    return jsonify({"summary": summary, "latency_ms": latency})
 
-# @app.route("/validate", methods=["POST"])
-# def validate_route():
-#     answer = request.json.get("answer")
-#     start_time = time.perf_counter()
-#     is_valid = validate(answer)
-#     latency = round((time.perf_counter() - start_time) * 1000, 2)
-#     log_request(latency, "/validate")
-#     return jsonify({"is_valid": is_valid, "latency_ms": latency})
+    payload = request.get_json(silent=True) or {}
+
+    input_text = payload.get("text", "").strip()
+
+    if not input_text:
+        return jsonify({
+            "error": "Text is required."
+        }), 400
+
+    start_time = time.perf_counter()
+
+    summary = summarize(
+        chatModel,
+        input_text
+    )
+
+    latency = round(
+        (time.perf_counter() - start_time) * 1000,
+        2
+    )
+
+    log_request(latency, "/summarize")
+
+    return jsonify({
+        "summary": summary,
+        "latency_ms": latency
+    })
 
 
 @app.route("/validate", methods=["POST"])
 def validate_route():
+
     payload = request.get_json(silent=True) or {}
 
     answer = payload.get("answer")
@@ -208,49 +288,117 @@ def validate_route():
 
     start_time = time.perf_counter()
 
-    result = validate(
+    validation_result = validate(
         answer=answer,
         context=context,
         llm=chatModel
     )
 
     latency = round(
-        (time.perf_counter() - start_time) * 1000, 2
+        (time.perf_counter() - start_time) * 1000,
+        2
     )
-    
+
     log_request(latency, "/validate")
 
     return jsonify({
-        **result,
+        **validation_result,
         "latency_ms": latency
     })
 
-
 @app.route("/advice", methods=["POST"])
 def advice():
-    symptoms = request.json.get("symptoms")
-    start_time = time.perf_counter()
-    advice = get_advice(chatModel, symptoms)
-    latency = round((time.perf_counter() - start_time) * 1000, 2)
-    log_request(latency, "/advice")
-    return jsonify({"advice": advice, "latency_ms": latency})
 
+    payload = request.get_json(silent=True) or {}
+
+    symptoms = payload.get("symptoms", "").strip()
+
+    if not symptoms:
+        return jsonify({
+            "error": "Symptoms or question are required."
+        }), 400
+
+    start_time = time.perf_counter()
+
+    # Retrieve medical evidence
+    context = retriever.invoke(symptoms)
+
+    if not context:
+        return jsonify({
+            "error": "Insufficient medical evidence available.",
+            "status": "review_required"
+        }), 200
+
+    # Generate evidence-grounded advice
+    advice_answer = get_advice(
+        chatModel,
+        symptoms,
+        context
+    )
+
+    # Validate generated advice
+    validation_result = validate(
+        answer=advice_answer,
+        context=context,
+        llm=chatModel
+    )
+
+    # Determine validation status
+    status = (
+        "completed"
+        if validation_result.get("is_valid", False)
+        else "review_required"
+    )
+
+    # Validation-based reliability indicator
+    confidence_score, confidence_label = (
+        get_validation_confidence(validation_result)
+    )
+
+    latency = round(
+        (time.perf_counter() - start_time) * 1000,
+        2
+    )
+
+    log_request(latency, "/advice")
+
+    return jsonify({
+        "advice": advice_answer,
+        "confidence": confidence_score,
+        "confidence_label": confidence_label,
+        "validation": validation_result,
+        "status": status,
+        "latency_ms": latency
+    })
 
 @app.route("/metrics", methods=["GET"])
 def metrics():
+
     return jsonify(get_metrics())
 
 @app.route("/health", methods=["GET"])
 def health():
-    return jsonify({"status": "ok"})
+
+    return jsonify({
+        "status": "ok"
+    })
 
 @app.route("/clear", methods=["POST"])
 def clear_chat():
-    session_id = session.get('session_id')
+
+    session_id = session.get("session_id")
+
     if session_id:
         memory_manager.clear_session(session_id)
-    return jsonify({"status": "cleared"})
+
+    return jsonify({
+        "status": "cleared"
+    })
 
 
-if __name__ == '__main__':
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))
+if __name__ == "__main__":
+
+    app.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 8080))
+    )

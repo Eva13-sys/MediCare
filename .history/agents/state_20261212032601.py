@@ -1,0 +1,19 @@
+from typing import TypedDict, List, Any, Optional
+
+class AgentState(TypedDict, total=False):
+    query: str
+    session_id: str
+    task_type: str
+
+    chat_history: str
+
+    context: List[Any]
+
+    answer: str
+
+    validation_result: dict
+    retry_count: int
+
+    status: str
+    error: Optional[str]
+    safety_result: dict

@@ -1,0 +1,48 @@
+
+def get_advice(chatModel, symptoms, context):
+    context_text = "\n\n".join(
+        document.page_content
+        if hasattr(document, "page_content")
+        else str(document)
+        for document in context
+    )
+
+    prompt = f"""
+You are an evidence-grounded medical information assistant.
+
+User question:
+{symptoms}
+
+Retrieved medical evidence:
+{context_text}
+
+STRICT RULES:
+1. Use ONLY information explicitly supported by the retrieved evidence.
+2. Do not add recommendations from general medical knowledge.
+3. Do not assume that common medical advice is supported by the documents.
+4. Do not invent hydration, sleep, dietary, exercise, medication,
+   or home-remedy recommendations.
+5. Include a warning sign only if the retrieved evidence explicitly
+   mentions that symptom or clinical finding.
+6. Do not introduce synonyms, interpretations, or additional symptoms
+   that are not explicitly documented.
+7. Preserve the distinction between a risk factor, an associated
+   symptom, and an emergency warning sign.
+8. If the evidence does not support a requested recommendation,
+   explicitly say that the available documents do not provide enough
+   information.
+. Never diagnose the user or prescribe medication.
+8. Distinguish documented risk factors from established causes.
+
+Structure your response as:
+
+- Possible causes supported by the evidence
+- Precautions supported by the evidence
+- Warning signs supported by the evidence
+- Information not covered by the available evidence
+
+Keep the answer concise. Do not fill gaps using outside knowledge.
+
+Answer:
+"""
+    return chatModel.invoke(prompt).content
